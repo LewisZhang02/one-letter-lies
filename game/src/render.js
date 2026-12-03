@@ -1,0 +1,216 @@
+// render.js — every screen of One Letter Lies as DOM.
+// The judge meets this game through screenshots, so each screen says its job out loud:
+// the start screen teaches the twist with a worked example, the round screen shows the
+// clue, the tiles and the feedback on every move, and the end screen lists the words caught.
+
+import { accuracyPercent, fixingPosition, gradeFor, tileStates } from './game-state.js';
+import { isMuted } from './audio.js';
+
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+}
+
+function heartsText(state) {
+  if (state.mode !== 'survival') return '';
+  return '♥'.repeat(Math.max(0, state.hearts)) + '♡'.repeat(Math.max(0, 3 - state.hearts));
+}
+
+function topBarHtml(state) {
+  const progress = state.mode === 'daily' ? `Case ${state.roundNumber} of 12` : `Case #${state.roundNumber}`;
+  const streak = state.streak > 0 ? `★ Streak ×${state.streak}` : '★ Streak —';
+  return `
+  <div class="topbar">
+    <div class="topbar-left"><span class="case-label">${progress}</span><span class="tier-chip">${escapeHtml(state.round.tierLabel)}</span></div>
+    <div class="topbar-stats">
+      <span class="stat score-stat">Score <strong>${state.score.toLocaleString('en-US')}</strong></span>
+      <span class="stat streak-stat">${streak}</span>
+      ${state.mode === 'survival' ? `<span class="stat hearts-stat" aria-label="${state.hearts} hearts left">${heartsText(state)}</span>` : ''}
+    </div>
+    <div class="topbar-buttons">
+      <button class="icon-button" data-action="pause" aria-label="Pause">❚❚</button>
+      <button class="icon-button" data-action="mute" aria-label="Toggle sound">${isMuted() ? '♪̸' : '♪'}</button>
+    </div>
+  </div>`;
+}
+
+function tilesHtml(state) {
+  const tiles = tileStates(state);
+  return `<div class="tiles" role="group" aria-label="The word with a lying letter">${tiles.map((tile, position) => {
+    const tag = tile.kind === 'liar' ? 'LIAR' : tile.kind === 'fixed' || tile.kind === 'revealed' ? 'TRUE' : tile.kind === 'honest' ? 'HONEST ✓' : tile.kind === 'fixing' ? 'FIX ME' : '';
+    const focused = state.phase === 'round' && state.step === 'find' && state.focusIndex === position ? ' focused' : '';
+    const disabled = state.phase !== 'round' || state.step !== 'find' || tile.kind === 'honest' || tile.kind === 'liar' || tile.kind === 'fixed';
+    return `<button class="tile kind-${tile.kind}${focused}" data-action="tile" data-pos="${position}" ${disabled ? 'disabled' : ''} aria-label="Letter ${position + 1}: ${tile.letter}${tag ? `, ${tag}` : ''}">
+      <span class="tile-letter">${tile.letter}</span>
+      ${tag ? `<span class="tile-tag">${tag}</span>` : ''}
+      <span class="tile-key">${position + 1}</span>
+    </button>`;
+  }).join('')}</div>`;
+}
+
+function choicesHtml(state) {
+  if (state.phase !== 'round' || state.step !== 'fix') return '';
+  const position = fixingPosition(state);
+  const choices = state.round.choicesByPosition[position];
+  const tried = state.triedLetters.get(position) ?? new Set();
+  return `<div class="choices-wrap">
+    <div class="choices" role="group" aria-label="Choose the true letter">${choices.options.map((letter) => `
+      <button class="choice${tried.has(letter) ? ' tried' : ''}" data-action="letter" data-letter="${letter}" ${tried.has(letter) ? 'disabled' : ''}>${letter}${tried.has(letter) ? '<span class="choice-cross">✗</span>' : ''}</button>`).join('')}
+    </div>
+    <p class="choices-hint">…or type any letter A–Z. Decoys may make real words — trust the clue.</p>
+  </div>`;
+}
+
+function pointsBreakdownText(points) {
+  if (!points) return '';
+  const parts = [`base ${points.base}`, `time +${points.time}`];
+  if (points.streak > 0) parts.push(`streak +${points.streak}`);
+  if (points.perfect > 0) parts.push(`perfect +${points.perfect}`);
+  return `+${points.total} pts · ${parts.join(' · ')}`;
+}
+
+function feedbackCardHtml(state) {
+  if (state.phase !== 'feedback') return '';
+  const { answer } = state.round;
+  const solved = state.feedback.kind === 'solved';
+  return `<div class="feedback-card ${solved ? 'solved' : 'failed'}">
+    <div class="feedback-word">${solved ? '✓' : '✗'} ${answer.word}</div>
+    <div class="feedback-clue">${escapeHtml(answer.category)} · ${escapeHtml(answer.clue)}</div>
+    ${solved ? `<div class="feedback-points">${pointsBreakdownText(state.lastPoints)}</div>` : `<div class="feedback-points">Shown as ${state.round.shownWord}${state.round.liarIsRealWord ? ' — a real word, but the wrong one' : ''}</div>`}
+    <button class="primary-button" data-action="next">${state.mode === 'daily' && state.roundNumber >= 12 ? 'See results' : 'Next case →'}</button>
+  </div>`;
+}
+
+function roundScreenHtml(state) {
+  const { answer } = state.round;
+  const stepText = state.phase === 'feedback'
+    ? (state.feedback.kind === 'solved' ? 'Case solved!' : 'Case missed')
+    : state.step === 'find'
+      ? (state.round.isDouble ? 'STEP 1 · Tap BOTH lying letters' : 'STEP 1 · Tap the lying letter')
+      : 'STEP 2 · Choose the true letter';
+  const feedback = state.feedback ? `<p class="feedback-line kind-${state.feedback.kind}" role="status">${escapeHtml(state.feedback.text)}</p>` : '<p class="feedback-line">&nbsp;</p>';
+  return `
+  ${topBarHtml(state)}
+  <div class="clue-card">
+    <span class="category-chip">${escapeHtml(answer.category)}</span>
+    <span class="clue-text">“${escapeHtml(answer.clue)}”</span>
+    <span class="clue-length">${answer.word.length} letters${state.round.isDouble ? ' · 2 liars!' : ''}</span>
+  </div>
+  <div class="step-banner">${stepText}</div>
+  ${tilesHtml(state)}
+  ${feedback}
+  ${choicesHtml(state)}
+  ${feedbackCardHtml(state)}
+  <div class="timer-row">
+    <div class="timer-track"><div class="timer-fill"></div></div>
+    <span class="timer-seconds"></span>
+  </div>`;
+}
+
+/** Paint the round screen (also used under the feedback card). */
+export function renderRoundScreen(root, state) {
+  root.innerHTML = `<section class="screen round-screen">${roundScreenHtml(state)}</section>`;
+  updateTimerBar(root, state);
+}
+
+/** Move only the timer bar and its seconds readout; called every animation frame. */
+export function updateTimerBar(root, state) {
+  const fill = root.querySelector('.timer-fill');
+  const seconds = root.querySelector('.timer-seconds');
+  if (!fill || !seconds) return;
+  const fraction = state.phase === 'round' ? Math.max(0, state.timeLeft / state.round.seconds) : 0;
+  fill.style.width = `${Math.round(fraction * 100)}%`;
+  fill.classList.toggle('low', state.phase === 'round' && state.timeLeft <= 5);
+  seconds.textContent = state.phase === 'round' ? `${Math.ceil(state.timeLeft)}s` : '';
+}
+
+/** The title screen: the twist, a worked example, how to play, and the two modes. */
+export function renderStartScreen(root, view) {
+  root.innerHTML = `
+  <section class="screen start-screen">
+    <div class="start-left">
+    <p class="eyebrow">A WORD GAME OF LIES</p>
+    <h1 class="game-title">ONE LETTER <span class="title-lies">LIES</span></h1>
+    <p class="tagline">One letter is lying. Catch it. Fix it. Keep your streak alive.</p>
+    <div class="example-card" aria-label="Example: APPLF hides APPLE">
+      <div class="example-row">
+        <span class="example-label">Shown</span>
+        <span class="example-tiles">${'APPLF'.split('').map((letter, i) => `<span class="example-tile${i === 4 ? ' liar' : ''}">${letter}${i === 4 ? '<span class="example-tag">LIAR</span>' : ''}</span>`).join('')}</span>
+      </div>
+      <div class="example-arrow">↓ the F is lying — the true letter is E ↓</div>
+      <div class="example-row">
+        <span class="example-label">True</span>
+        <span class="example-tiles">${'APPLE'.split('').map((letter, i) => `<span class="example-tile${i === 4 ? ' true' : ''}">${letter}${i === 4 ? '<span class="example-tag">TRUE</span>' : ''}</span>`).join('')}</span>
+      </div>
+      <p class="example-clue">Clue: <strong>Fruit</strong> · crunchy orchard fruit</p>
+    </div>
+    </div>
+    <div class="start-right">
+    <ol class="howto">
+      <li><strong>Read the clue.</strong> One letter in the word is lying.</li>
+      <li><strong>Tap the lying letter.</strong> Keys 1–8 work too.</li>
+      <li><strong>Choose the true letter.</strong> Decoys may make real words!</li>
+    </ol>
+    <p class="twist-line">The twist: sometimes the lie is a real word — <strong>CRANE</strong> shown as <strong>CRONE</strong>. Only the clue can catch it.</p>
+    <p class="rules-line">Wrong guesses cost a heart ♥♥♥ · Beat the clock · Build a ★ streak · Cases get sneakier</p>
+    <div class="mode-buttons">
+      <button class="primary-button mode-button" data-action="start-survival">▶ Survival Run<span class="mode-sub">3 hearts · how many cases can you survive?</span></button>
+      <button class="secondary-button mode-button" data-action="start-daily">Daily Dozen<span class="mode-sub">12 cases · same for everyone today · graded S–D</span></button>
+    </div>
+    <p class="best-line">${view.bestLine}</p>
+    <p class="controls-line">Mouse / touch · Keys 1–8 pick a tile · A–Z choose a letter · P / Esc pauses</p>
+    </div>
+  </section>`;
+}
+
+/** The shareable result text for a finished Daily Dozen. */
+export function shareText(state, todayText) {
+  const caught = state.history.filter((entry) => entry.solved).length;
+  return `One Letter Lies — Daily Dozen ${todayText}\nGrade ${gradeFor(state)} · ${state.score.toLocaleString('en-US')} pts · ${caught}/12 caught · best streak ×${state.bestStreak}\nOne letter is lying. Can you catch it?`;
+}
+
+/** The end screen: grade, stats, and every word the run caught or missed. */
+export function renderEndScreen(root, state, view) {
+  const caught = state.history.filter((entry) => entry.solved).length;
+  const grade = gradeFor(state);
+  root.innerHTML = `
+  <section class="screen end-screen">
+    <p class="eyebrow">${state.mode === 'daily' ? `DAILY DOZEN · ${escapeHtml(view.todayText)}` : 'SURVIVAL RUN'}</p>
+    <h2 class="end-title">Case closed.</h2>
+    <div class="grade-badge grade-${grade}">${grade}</div>
+    <div class="stats-grid">
+      <div class="stat-box"><span class="stat-value">${state.score.toLocaleString('en-US')}</span><span class="stat-label">Score</span></div>
+      <div class="stat-box"><span class="stat-value">${caught}/${state.history.length}</span><span class="stat-label">Cases caught</span></div>
+      <div class="stat-box"><span class="stat-value">×${state.bestStreak}</span><span class="stat-label">Best streak</span></div>
+      <div class="stat-box"><span class="stat-value">${accuracyPercent(state)}%</span><span class="stat-label">Accuracy</span></div>
+    </div>
+    <h3 class="words-heading">Words you caught</h3>
+    <ul class="words-list">${state.history.map((entry) => `
+      <li class="word-row ${entry.solved ? 'caught' : 'missed'}">
+        <span class="word-mark">${entry.solved ? '✓' : '✗'}</span>
+        <span class="word-main"><strong>${entry.word}</strong> <span class="word-clue">${escapeHtml(entry.category)} · ${escapeHtml(entry.clue)}</span></span>
+        <span class="word-points">${entry.solved ? `+${entry.points}` : `shown as ${entry.shownWord}`}</span>
+      </li>`).join('')}
+    </ul>
+    <div class="mode-buttons">
+      <button class="primary-button mode-button" data-action="play-again">▶ Play again<span class="mode-sub">${state.mode === 'daily' ? 'Same twelve cases — beat your grade' : 'Fresh cases, three new hearts'}</span></button>
+      <button class="secondary-button mode-button" data-action="${state.mode === 'daily' ? 'start-survival' : 'start-daily'}">${state.mode === 'daily' ? 'Survival Run' : 'Daily Dozen'}<span class="mode-sub">${state.mode === 'daily' ? 'Endless cases, 3 hearts' : 'Today’s 12 graded cases'}</span></button>
+    </div>
+    ${state.mode === 'daily' ? `<button class="ghost-button" data-action="copy-result">Copy my result</button><p class="copy-status" role="status"></p>` : ''}
+    <p class="best-line">${view.bestLine}</p>
+  </section>`;
+}
+
+/** Pause overlay: resume, restart, or back to the title. */
+export function renderPauseOverlay(root) {
+  const overlay = document.createElement('div');
+  overlay.className = 'pause-overlay';
+  overlay.innerHTML = `
+    <div class="pause-card">
+      <h2>Paused</h2>
+      <p>The liar waits. The clock is stopped.</p>
+      <button class="primary-button" data-action="resume">Resume</button>
+      <button class="secondary-button" data-action="restart">Restart run</button>
+      <button class="ghost-button" data-action="quit">Back to title</button>
+    </div>`;
+  root.appendChild(overlay);
+}

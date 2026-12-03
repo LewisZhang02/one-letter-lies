@@ -1,0 +1,237 @@
+// main.js — boot, screens and the clock for One Letter Lies.
+// Screens: start (title and how to play), round (a case in progress, with its
+// feedback card), end (grade, stats and the words caught). The animation loop
+// only moves the timer bar; full re-renders happen on game events.
+//
+// ?seed=N fixes the cases. ?shot=start|play|fix|end (with &seed=N) stages that
+// scene instead of running the loop and sets window.__shotReady for a screenshot.
+
+import { advance, chooseLetter, createRun, tapTile, tick } from './game-state.js';
+import { dailySeed } from './liar-engine.js';
+import { renderEndScreen, renderPauseOverlay, renderRoundScreen, renderStartScreen, shareText, updateTimerBar } from './render.js';
+import { attachInput } from './input.js';
+import { playFail, playFanfare, playLiarFound, playSolve, playTap, playTick, playWrong, toggleMuted } from './audio.js';
+import { stageShot } from './shots.js';
+
+const FEEDBACK_SECONDS = 2.6;
+const BEST_SURVIVAL_KEY = 'one-letter-lies-best-survival';
+const BEST_STREAK_KEY = 'one-letter-lies-best-streak';
+
+const params = new URLSearchParams(window.location.search);
+const shot = params.get('shot');
+const seedParam = Number.parseInt(params.get('seed') ?? '', 10);
+const root = document.getElementById('app');
+const status = document.getElementById('status');
+
+function todayText() {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${now.getFullYear()}-${month}-${day}`;
+}
+
+function readNumber(key) {
+  try {
+    return Number.parseInt(window.localStorage.getItem(key) ?? '0', 10) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writeNumber(key, value) {
+  try {
+    window.localStorage.setItem(key, String(value));
+  } catch {
+    // Storage can be off; bests then last this visit only.
+  }
+}
+
+function bestLine() {
+  const best = readNumber(BEST_SURVIVAL_KEY);
+  const streak = readNumber(BEST_STREAK_KEY);
+  if (best === 0) return 'No cases closed yet — your first liar awaits.';
+  return `Best Survival score: ${best.toLocaleString('en-US')} · Best streak: ×${streak}`;
+}
+
+function view() {
+  return { bestLine: bestLine(), todayText: todayText() };
+}
+
+function announce(message) {
+  if (status) status.textContent = message;
+}
+
+function runShot(name) {
+  document.body.classList.add('shot');
+  const seed = name === 'end' && !Number.isInteger(seedParam)
+    ? dailySeed(todayText())
+    : (Number.isInteger(seedParam) ? seedParam : 35);
+  const scene = stageShot(name, seed);
+  if (scene.screen === 'start') renderStartScreen(root, view());
+  else if (scene.screen === 'end') renderEndScreen(root, scene.state, view());
+  else renderRoundScreen(root, scene.state);
+  let painted = 0;
+  function paint() {
+    painted += 1;
+    if (painted < 2) requestAnimationFrame(paint);
+    else window.__shotReady = true;
+  }
+  requestAnimationFrame(paint);
+}
+
+function runGame() {
+  let screen = 'start';
+  let state = null;
+  let paused = false;
+  let feedbackLeft = 0;
+  let lastTickSecond = -1;
+  let lastFrame = performance.now();
+
+  function showStart() {
+    screen = 'start';
+    state = null;
+    paused = false;
+    renderStartScreen(root, view());
+    announce('One Letter Lies. One letter is lying. Press Enter or choose a mode to play.');
+  }
+
+  function startRun(mode) {
+    const seed = mode === 'daily'
+      ? dailySeed(todayText())
+      : (Number.isInteger(seedParam) ? seedParam : Math.floor(Math.random() * 4294967296));
+    state = createRun(mode, seed);
+    screen = 'round';
+    paused = false;
+    feedbackLeft = 0;
+    lastTickSecond = -1;
+    renderRoundScreen(root, state);
+    announce(`Case 1. ${state.round.answer.category}: ${state.round.answer.clue}. Tap the lying letter.`);
+  }
+
+  function finishRun() {
+    screen = 'end';
+    if (state.mode === 'survival' && state.score > readNumber(BEST_SURVIVAL_KEY)) writeNumber(BEST_SURVIVAL_KEY, state.score);
+    if (state.bestStreak > readNumber(BEST_STREAK_KEY)) writeNumber(BEST_STREAK_KEY, state.bestStreak);
+    renderEndScreen(root, state, view());
+    playFanfare();
+    announce(`Run over. Score ${state.score}.`);
+  }
+
+  function afterFeedback() {
+    const event = advance(state);
+    if (event.type === 'run-ended') {
+      finishRun();
+      return;
+    }
+    feedbackLeft = 0;
+    lastTickSecond = -1;
+    renderRoundScreen(root, state);
+    announce(`Case ${state.roundNumber}. ${state.round.answer.category}: ${state.round.answer.clue}.`);
+  }
+
+  function onRoundEvent(event) {
+    if (event.type === 'liar-found') playLiarFound();
+    else if (event.type === 'letter-fixed') playTap();
+    else if (event.type === 'wrong-tile' || event.type === 'wrong-letter') playWrong();
+    else if (event.type === 'round-solved') playSolve();
+    else if (event.type === 'round-failed') playFail();
+    else if (event.type === 'ignored') return;
+    if (state.phase === 'feedback') feedbackLeft = FEEDBACK_SECONDS;
+    renderRoundScreen(root, state);
+    if (state.feedback) announce(state.feedback.text);
+  }
+
+  function copyResult() {
+    const text = shareText(state, todayText());
+    const statusEl = root.querySelector('.copy-status');
+    const done = () => { if (statusEl) statusEl.textContent = 'Copied! Paste it anywhere.'; };
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(() => { if (statusEl) statusEl.textContent = text; });
+    } else if (statusEl) {
+      statusEl.textContent = text;
+    }
+  }
+
+  function dispatch(action) {
+    if (action.type === 'tile') {
+      if (screen === 'round' && !paused) onRoundEvent(tapTile(state, action.position));
+      return;
+    }
+    if (action.type === 'letter') {
+      if (screen === 'round' && !paused) onRoundEvent(chooseLetter(state, action.letter));
+      return;
+    }
+    if (action.type === 'focus') {
+      if (screen === 'round' && state.phase === 'round' && state.step === 'find') {
+        state.focusIndex = action.index;
+        renderRoundScreen(root, state);
+      }
+      return;
+    }
+    const name = action.name;
+    if (name === 'start-survival') startRun('survival');
+    else if (name === 'start-daily') startRun('daily');
+    else if (name === 'play-again') startRun(state.mode);
+    else if (name === 'next') { if (screen === 'round' && state.phase === 'feedback') afterFeedback(); }
+    else if (name === 'pause') {
+      if (screen === 'round' && !paused) {
+        paused = true;
+        renderPauseOverlay(root);
+        announce('Paused.');
+      }
+    } else if (name === 'resume') {
+      paused = false;
+      renderRoundScreen(root, state);
+      announce('Playing.');
+    } else if (name === 'restart') startRun(state.mode);
+    else if (name === 'quit') showStart();
+    else if (name === 'mute') {
+      toggleMuted();
+      if (screen === 'round') renderRoundScreen(root, state);
+    } else if (name === 'copy-result') copyResult();
+  }
+
+  attachInput(root, () => ({
+    screen,
+    step: state ? (state.phase === 'feedback' ? 'feedback' : state.step) : 'none',
+    wordLength: state ? state.round.answer.word.length : 0,
+    focusIndex: state ? state.focusIndex : 0,
+    paused,
+  }), dispatch);
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && screen === 'round' && !paused && state.phase === 'round') {
+      paused = true;
+      renderPauseOverlay(root);
+    }
+  });
+
+  function frame(now) {
+    requestAnimationFrame(frame);
+    const delta = Math.min((now - lastFrame) / 1000, 0.25);
+    lastFrame = now;
+    if (screen !== 'round' || paused || !state) return;
+    if (state.phase === 'round') {
+      const event = tick(state, delta);
+      if (event.type === 'ticked') {
+        updateTimerBar(root, state);
+        const second = Math.ceil(state.timeLeft);
+        if (second <= 5 && second !== lastTickSecond) {
+          lastTickSecond = second;
+          playTick();
+        }
+      } else if (event.type === 'round-failed') {
+        onRoundEvent(event);
+      }
+    } else if (state.phase === 'feedback') {
+      feedbackLeft -= delta;
+      if (feedbackLeft <= 0) afterFeedback();
+    }
+  }
+
+  showStart();
+  requestAnimationFrame(frame);
+}
+
+if (shot) runShot(shot);
+else runGame();

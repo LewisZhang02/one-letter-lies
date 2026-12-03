@@ -1,0 +1,65 @@
+// shots.js — the screenshot scenes behind ?shot=start|play|fix|end.
+// Each scene plays the real rules forward with the real engine (tap the liars,
+// choose letters, let the clock run) so the frame is what a short game really
+// looks like, and the same seed always gives the same frame.
+
+import { advance, chooseLetter, createRun, fixingPosition, tapTile, tick } from './game-state.js';
+
+/** Solve the current round cleanly after burning a little clock, like a brisk player. */
+function solveCurrentRound(state, secondsUsed) {
+  tick(state, secondsUsed);
+  for (const position of state.round.liarPositions) tapTile(state, position);
+  while (fixingPosition(state) !== null) {
+    const position = fixingPosition(state);
+    chooseLetter(state, state.round.answer.word[position]);
+  }
+}
+
+/** Let the current round run out of time. */
+function failCurrentRound(state) {
+  tick(state, state.round.seconds + 1);
+}
+
+/** A Survival run five cases in: round 6 on screen, streak alive, clock mid-round. */
+function stagePlay(seed) {
+  const state = createRun('survival', seed);
+  for (let round = 0; round < 5; round += 1) {
+    solveCurrentRound(state, 6);
+    advance(state);
+  }
+  tick(state, 5);
+  state.focusIndex = Math.floor(state.round.answer.word.length / 2);
+  return state;
+}
+
+/** The same run one step later: the liar is caught, and one decoy has been tried and refused. */
+function stageFix(seed) {
+  const state = stagePlay(seed);
+  for (const position of state.round.liarPositions) tapTile(state, position);
+  const position = fixingPosition(state);
+  const choices = state.round.choicesByPosition[position];
+  const trueLetter = state.round.answer.word[position];
+  const decoy = choices.options.find((letter) => letter !== trueLetter && choices.decoyInfo[letter]?.isReal)
+    ?? choices.options.find((letter) => letter !== trueLetter);
+  if (decoy) chooseLetter(state, decoy);
+  return state;
+}
+
+/** A finished Daily Dozen: ten cases caught, two missed, grade on the board. */
+function stageEnd(seed) {
+  const state = createRun('daily', seed);
+  for (let round = 1; round <= 12; round += 1) {
+    if (round === 4 || round === 9) failCurrentRound(state);
+    else solveCurrentRound(state, 5 + (round % 4));
+    advance(state);
+  }
+  return state;
+}
+
+/** Set up the named scene and report which screen to paint: 'start', 'round' or 'end'. */
+export function stageShot(name, seed) {
+  if (name === 'play') return { screen: 'round', state: stagePlay(seed) };
+  if (name === 'fix') return { screen: 'round', state: stageFix(seed) };
+  if (name === 'end') return { screen: 'end', state: stageEnd(seed) };
+  return { screen: 'start', state: null };
+}
