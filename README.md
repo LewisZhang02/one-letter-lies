@@ -10,19 +10,26 @@ Every case shows a word with a lying letter hidden in it, plus a clue
 (category and a short definition). Step 1: tap the lying letter. Step 2: choose
 the true letter from four choices — or type any letter A–Z. The twist: sometimes
 the lie is itself a real word (CRANE shown as CRONE), and some decoy letters
-also make real words, so only the clue can settle it. Wrong guesses cost a
-heart, the clock is always ticking, and cases get sneakier: longer words,
-real-word lies, and finally double-liar cases with two letters to catch.
+also make real words, so only the clue can settle it. A real-word decoy earns a
+gold "So close" near-miss instead of a plain miss, so you can feel how close
+the clue call was. Wrong guesses cost a heart, the clock is always ticking
+(and pulses red in its last seconds), and cases get sneakier: longer words,
+mostly real-word lies, and finally double-liar cases with two letters to catch
+— progress pips and a "1 of 2 caught" banner keep the hunt readable, and
+double cases get a few extra seconds for the second fix.
 
 Two modes: **Survival Run** (three hearts, endless cases) and the **Daily
 Dozen** (twelve cases, the same for everyone today, graded S–D with a copyable
 result). A run takes two to three minutes.
 
 Controls: mouse or touch; keys 1–8 tap a tile, arrow keys move the tile focus,
-Enter/Space activates it, A–Z choose a letter, P or Esc pauses. The game is
+Enter/Space activates it, A–Z choose a letter, P or Esc pauses. Sounds are
+synthesized in the browser (a near-miss bends down, a streak milestone
+sparkles) and phones buzz softly on catches and misses. The game is
 plain static files with no build step and no network: it runs offline from
-`game/index.html`, with a built-in bank of 280+ clue words and 1,000+ real
-words for planting lies and decoys.
+`game/index.html`, with a built-in bank of 372 clue words and 1,413 real
+words for planting lies and decoys, and it fits small phone screens without
+sideways scrolling.
 
 ## Run it
 
