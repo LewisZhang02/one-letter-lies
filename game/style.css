@@ -329,6 +329,22 @@ button:disabled { cursor: default; }
   margin: 18px 0 12px;
   color: var(--ink);
 }
+.liar-pips { display: inline-flex; gap: 6px; margin-left: 12px; vertical-align: middle; }
+.liar-pip {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid var(--red);
+  background: transparent;
+}
+.liar-pip.done { background: var(--red); }
+.tier-ladder {
+  text-align: center;
+  color: var(--muted);
+  font-size: 14.5px;
+  margin: -6px 0 14px;
+}
+button:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
 
 .tiles {
   display: flex;
@@ -338,7 +354,10 @@ button:disabled { cursor: default; }
 }
 .tile {
   position: relative;
-  width: clamp(38px, 10.5vw, 74px);
+  /* Tiles share the row width, so an 8-letter case still fits a small phone. */
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 74px;
   height: clamp(48px, 13vw, 88px);
   background: var(--card);
   border: 2px solid var(--tile-border);
@@ -353,7 +372,7 @@ button:disabled { cursor: default; }
 .tile:disabled { color: var(--ink); opacity: 1; }
 .tile-letter {
   font-family: var(--font-display);
-  font-size: clamp(24px, 6vw, 40px);
+  font-size: clamp(20px, 6vw, 40px);
   font-weight: 700;
 }
 .tile-tag {
@@ -384,7 +403,7 @@ button:disabled { cursor: default; }
 .tile.kind-fixing { border-style: dashed; border-color: var(--blue); animation: pulse 0.9s ease-in-out infinite alternate; }
 .tile.kind-fixing .tile-letter { color: var(--blue); }
 .tile.kind-fixing .tile-tag { background: var(--blue); }
-.tile.kind-fixed { background: #e2f4e8; border-color: var(--green); animation: pop 0.25s ease; }
+.tile.kind-fixed { background: #e2f4e8; border-color: var(--green); animation: flip-in 0.35s ease; }
 .tile.kind-fixed .tile-letter { color: var(--green-dark); }
 .tile.kind-fixed .tile-tag { background: var(--green); }
 .tile.kind-revealed { background: #fdf0d3; border-color: var(--gold); }
@@ -395,6 +414,18 @@ button:disabled { cursor: default; }
 @keyframes pop {
   0% { transform: scale(1.18); }
   100% { transform: scale(1); }
+}
+@keyframes flip-in {
+  0% { transform: rotateX(90deg) scale(1.08); }
+  100% { transform: rotateX(0) scale(1); }
+}
+@keyframes card-in {
+  0% { transform: translateY(8px) scale(0.97); opacity: 0; }
+  100% { transform: translateY(0) scale(1); opacity: 1; }
+}
+@keyframes low-pulse {
+  from { opacity: 1; }
+  to { opacity: 0.55; }
 }
 @keyframes pulse {
   from { transform: scale(1); }
@@ -414,6 +445,7 @@ button:disabled { cursor: default; }
   font-weight: 600;
 }
 .feedback-line.kind-wrong { color: var(--red-dark); }
+.feedback-line.kind-close { color: #9a6b0f; }
 .feedback-line.kind-info { color: var(--blue); }
 .feedback-line.kind-solved { color: var(--green-dark); }
 .feedback-line.kind-failed { color: var(--red-dark); }
@@ -461,8 +493,8 @@ button:disabled { cursor: default; }
   padding: 16px 20px 18px;
   border: 2px solid;
 }
-.feedback-card.solved { background: #e9f7ee; border-color: var(--green); }
-.feedback-card.failed { background: #fdecec; border-color: var(--red); }
+.feedback-card.solved { background: #e9f7ee; border-color: var(--green); animation: card-in 0.3s ease; }
+.feedback-card.failed { background: #fdecec; border-color: var(--red); animation: card-in 0.3s ease; }
 .feedback-word {
   font-family: var(--font-display);
   font-size: 32px;
@@ -493,7 +525,7 @@ button:disabled { cursor: default; }
   background: var(--green);
   border-radius: 20px;
 }
-.timer-fill.low { background: var(--red); }
+.timer-fill.low { background: var(--red); animation: low-pulse 0.5s ease-in-out infinite alternate; }
 .timer-seconds {
   font-family: var(--font-display);
   font-size: 20px;
@@ -501,6 +533,7 @@ button:disabled { cursor: default; }
   min-width: 44px;
   text-align: right;
 }
+.timer-seconds.low { color: var(--red-dark); }
 
 /* ---------- end screen ---------- */
 .end-screen { text-align: center; padding-top: 18px; padding-bottom: 16px; }
@@ -628,4 +661,14 @@ body.shot *, body.shot *::before, body.shot *::after {
   .words-list { grid-template-columns: 1fr; }
   .topbar-stats { gap: 10px; font-size: 14.5px; }
   .choice { width: 54px; height: 54px; font-size: 26px; }
+  .tiles { gap: 5px; }
+  .tile { height: 56px; border-radius: 9px; }
+  .tile-key { display: none; }
+  .example-row { gap: 8px; }
+  .example-label { width: auto; }
+  .example-tiles { gap: 4px; }
+  .example-tile { width: 36px; height: 42px; font-size: 22px; }
+  .step-banner { font-size: 14px; letter-spacing: 1px; }
+  .feedback-line { font-size: 16px; }
+  .choices { gap: 8px; }
 }
