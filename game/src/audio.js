@@ -69,11 +69,33 @@ export function playWrong() {
   tone(160, 0, 0.16, 'sawtooth', 0.07);
 }
 
-/** Small chime arpeggio when a round is solved. */
-export function playSolve() {
-  tone(523, 0, 0.1, 'triangle', 0.12);
-  tone(659, 0.09, 0.1, 'triangle', 0.12);
-  tone(784, 0.18, 0.16, 'triangle', 0.12);
+/** Two rising notes that bend back down: a real-word decoy, so close. */
+export function playAlmost() {
+  tone(587, 0, 0.09, 'triangle', 0.11);
+  tone(740, 0.09, 0.09, 'triangle', 0.11);
+  tone(494, 0.19, 0.16, 'triangle', 0.1);
+}
+
+/** A true letter clicks back into place. */
+export function playLetterFixed() {
+  tone(784, 0, 0.08, 'triangle', 0.12);
+  tone(1047, 0.07, 0.12, 'triangle', 0.12);
+}
+
+/** A bright sparkle on a streak milestone, just after the solve chime. */
+export function playStreakMilestone() {
+  tone(1047, 0.3, 0.1, 'triangle', 0.11);
+  tone(1319, 0.4, 0.1, 'triangle', 0.11);
+  tone(1568, 0.5, 0.18, 'triangle', 0.11);
+}
+
+/** Small chime arpeggio when a round is solved; a hot streak lifts the pitch. */
+export function playSolve(streak = 0) {
+  const lift = Math.pow(2, Math.min(Math.max(streak, 0), 8) / 12);
+  tone(523 * lift, 0, 0.1, 'triangle', 0.12);
+  tone(659 * lift, 0.09, 0.1, 'triangle', 0.12);
+  tone(784 * lift, 0.18, 0.16, 'triangle', 0.12);
+  if (streak >= 3) tone(1047 * lift, 0.27, 0.2, 'triangle', 0.12);
 }
 
 /** Soft tick for the last seconds of a round. */

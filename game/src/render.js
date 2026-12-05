@@ -23,7 +23,7 @@ function topBarHtml(state) {
     <div class="topbar-left"><span class="case-label">${progress}</span><span class="tier-chip">${escapeHtml(state.round.tierLabel)}</span></div>
     <div class="topbar-stats">
       <span class="stat score-stat">Score <strong>${state.score.toLocaleString('en-US')}</strong></span>
-      <span class="stat streak-stat">${streak}</span>
+      <span class="stat streak-stat${state.streak >= 3 ? ' hot' : ''}">${streak}</span>
       ${state.mode === 'survival' ? `<span class="stat hearts-stat" aria-label="${state.hearts} hearts left">${heartsText(state)}</span>` : ''}
     </div>
     <div class="topbar-buttons">
@@ -52,9 +52,12 @@ function choicesHtml(state) {
   const position = fixingPosition(state);
   const choices = state.round.choicesByPosition[position];
   const tried = state.triedLetters.get(position) ?? new Set();
+  const liarTotal = state.round.liarPositions.length;
+  const liarNumber = state.fixedLiars.size + 1;
+  const fixLabel = liarTotal === 2 ? `Choose the true letter for liar ${liarNumber} of 2` : 'Choose the true letter';
   return `<div class="choices-wrap">
-    <div class="choices" role="group" aria-label="Choose the true letter">${choices.options.map((letter) => `
-      <button class="choice${tried.has(letter) ? ' tried' : ''}" data-action="letter" data-letter="${letter}" ${tried.has(letter) ? 'disabled' : ''}>${letter}${tried.has(letter) ? '<span class="choice-cross">✗</span>' : ''}</button>`).join('')}
+    <div class="choices" role="group" aria-label="${fixLabel}">${choices.options.map((letter) => `
+      <button class="choice${tried.has(letter) ? ' tried' : ''}" data-action="letter" data-letter="${letter}" ${tried.has(letter) ? 'disabled' : ''} aria-label="Letter ${letter}${tried.has(letter) ? ', already tried' : ''}">${letter}${tried.has(letter) ? '<span class="choice-cross">✗</span>' : ''}</button>`).join('')}
     </div>
     <p class="choices-hint">…or type any letter A–Z. Decoys may make real words — trust the clue.</p>
   </div>`;
@@ -73,6 +76,7 @@ function feedbackCardHtml(state) {
   const { answer } = state.round;
   const solved = state.feedback.kind === 'solved';
   return `<div class="feedback-card ${solved ? 'solved' : 'failed'}">
+    <span class="case-closed-stamp${solved ? '' : ' missed-stamp'}">${solved ? 'CASE CLOSED' : 'MISSED'}</span>
     <div class="feedback-word">${solved ? '✓' : '✗'} ${answer.word}</div>
     <div class="feedback-clue">${escapeHtml(answer.category)} · ${escapeHtml(answer.clue)}</div>
     ${solved ? `<div class="feedback-points">${pointsBreakdownText(state.lastPoints)}</div>` : `<div class="feedback-points">Shown as ${state.round.shownWord}${state.round.liarIsRealWord ? ' — a real word, but the wrong one' : ''}</div>`}
@@ -82,11 +86,17 @@ function feedbackCardHtml(state) {
 
 function roundScreenHtml(state) {
   const { answer } = state.round;
+  const liarTotal = state.round.liarPositions.length;
+  const findProgress = liarTotal === 2 && state.foundLiars.size > 0 ? ` (${state.foundLiars.size} of 2 caught)` : '';
+  const fixProgress = liarTotal === 2 ? ` · liar ${state.fixedLiars.size + 1} of 2` : '';
+  const pips = liarTotal === 2
+    ? `<span class="liar-pips" aria-hidden="true">${state.round.liarPositions.map((_, i) => `<span class="liar-pip${i < (state.step === 'fix' ? state.fixedLiars.size : state.foundLiars.size) ? ' done' : ''}"></span>`).join('')}</span>`
+    : '';
   const stepText = state.phase === 'feedback'
     ? (state.feedback.kind === 'solved' ? 'Case solved!' : 'Case missed')
     : state.step === 'find'
-      ? (state.round.isDouble ? 'STEP 1 · Tap BOTH lying letters' : 'STEP 1 · Tap the lying letter')
-      : 'STEP 2 · Choose the true letter';
+      ? (state.round.isDouble ? `STEP 1 · Tap BOTH lying letters${findProgress}` : 'STEP 1 · Tap the lying letter')
+      : `STEP 2 · Choose the true letter${fixProgress}`;
   const feedback = state.feedback ? `<p class="feedback-line kind-${state.feedback.kind}" role="status">${escapeHtml(state.feedback.text)}</p>` : '<p class="feedback-line">&nbsp;</p>';
   return `
   ${topBarHtml(state)}
@@ -95,7 +105,7 @@ function roundScreenHtml(state) {
     <span class="clue-text">“${escapeHtml(answer.clue)}”</span>
     <span class="clue-length">${answer.word.length} letters${state.round.isDouble ? ' · 2 liars!' : ''}</span>
   </div>
-  <div class="step-banner">${stepText}</div>
+  <div class="step-banner">${stepText}${pips}</div>
   ${tilesHtml(state)}
   ${feedback}
   ${choicesHtml(state)}
@@ -120,6 +130,7 @@ export function updateTimerBar(root, state) {
   const fraction = state.phase === 'round' ? Math.max(0, state.timeLeft / state.round.seconds) : 0;
   fill.style.width = `${Math.round(fraction * 100)}%`;
   fill.classList.toggle('low', state.phase === 'round' && state.timeLeft <= 5);
+  seconds.classList.toggle('low', state.phase === 'round' && state.timeLeft <= 5);
   seconds.textContent = state.phase === 'round' ? `${Math.ceil(state.timeLeft)}s` : '';
 }
 
@@ -128,10 +139,12 @@ export function renderStartScreen(root, view) {
   root.innerHTML = `
   <section class="screen start-screen">
     <div class="start-left">
-    <p class="eyebrow">A WORD GAME OF LIES</p>
+    <p class="eyebrow">CASE FILE · A WORD GAME OF LIES</p>
     <h1 class="game-title">ONE LETTER <span class="title-lies">LIES</span></h1>
-    <p class="tagline">One letter is lying. Catch it. Fix it. Keep your streak alive.</p>
+    <p class="hook-line">One letter is lying. <span class="hook-catch">Catch it.</span></p>
+    <p class="tagline">Read the clue, tap the liar, choose the true letter — and keep your streak alive.</p>
     <div class="example-card" aria-label="Example: APPLF hides APPLE">
+      <span class="case-stamp">EVIDENCE</span>
       <div class="example-row">
         <span class="example-label">Shown</span>
         <span class="example-tiles">${'APPLF'.split('').map((letter, i) => `<span class="example-tile${i === 4 ? ' liar' : ''}">${letter}${i === 4 ? '<span class="example-tag">LIAR</span>' : ''}</span>`).join('')}</span>
@@ -152,6 +165,7 @@ export function renderStartScreen(root, view) {
     </ol>
     <p class="twist-line">The twist: sometimes the lie is a real word — <strong>CRANE</strong> shown as <strong>CRONE</strong>. Only the clue can catch it.</p>
     <p class="rules-line">Wrong guesses cost a heart ♥♥♥ · Beat the clock · Build a ★ streak · Cases get sneakier</p>
+    <p class="tier-ladder">Warm-up → Tricky → <strong>Sneaky</strong> (real-word lies) → <strong>Mastermind</strong> (double liars!)</p>
     <div class="mode-buttons">
       <button class="primary-button mode-button" data-action="start-survival">▶ Survival Run<span class="mode-sub">3 hearts · how many cases can you survive?</span></button>
       <button class="secondary-button mode-button" data-action="start-daily">Daily Dozen<span class="mode-sub">12 cases · same for everyone today · graded S–D</span></button>
@@ -195,7 +209,7 @@ export function renderEndScreen(root, state, view) {
       <button class="primary-button mode-button" data-action="play-again">▶ Play again<span class="mode-sub">${state.mode === 'daily' ? 'Same twelve cases — beat your grade' : 'Fresh cases, three new hearts'}</span></button>
       <button class="secondary-button mode-button" data-action="${state.mode === 'daily' ? 'start-survival' : 'start-daily'}">${state.mode === 'daily' ? 'Survival Run' : 'Daily Dozen'}<span class="mode-sub">${state.mode === 'daily' ? 'Endless cases, 3 hearts' : 'Today’s 12 graded cases'}</span></button>
     </div>
-    ${state.mode === 'daily' ? `<button class="ghost-button" data-action="copy-result">Copy my result</button><p class="copy-status" role="status"></p>` : ''}
+    ${state.mode === 'daily' ? `<pre class="share-preview">${escapeHtml(shareText(state, view.todayText))}</pre><button class="ghost-button" data-action="copy-result">Copy my result</button><p class="copy-status" role="status"></p>` : ''}
     <p class="best-line">${view.bestLine}</p>
   </section>`;
 }

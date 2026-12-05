@@ -10,7 +10,7 @@ import { advance, chooseLetter, createRun, tapTile, tick } from './game-state.js
 import { dailySeed } from './liar-engine.js';
 import { renderEndScreen, renderPauseOverlay, renderRoundScreen, renderStartScreen, shareText, updateTimerBar } from './render.js';
 import { attachInput } from './input.js';
-import { playFail, playFanfare, playLiarFound, playSolve, playTap, playTick, playWrong, toggleMuted } from './audio.js';
+import { playAlmost, playFail, playFanfare, playLetterFixed, playLiarFound, playSolve, playStreakMilestone, playTick, playWrong, toggleMuted } from './audio.js';
 import { stageShot } from './shots.js';
 
 const FEEDBACK_SECONDS = 2.6;
@@ -129,12 +129,21 @@ function runGame() {
     announce(`Case ${state.roundNumber}. ${state.round.answer.category}: ${state.round.answer.clue}.`);
   }
 
+  function buzz(pattern) {
+    try { navigator.vibrate?.(pattern); } catch { /* vibration is a bonus, never a blocker */ }
+  }
+
   function onRoundEvent(event) {
-    if (event.type === 'liar-found') playLiarFound();
-    else if (event.type === 'letter-fixed') playTap();
-    else if (event.type === 'wrong-tile' || event.type === 'wrong-letter') playWrong();
-    else if (event.type === 'round-solved') playSolve();
-    else if (event.type === 'round-failed') playFail();
+    if (event.type === 'liar-found') { playLiarFound(); buzz(15); }
+    else if (event.type === 'letter-fixed') { playLetterFixed(); buzz(15); }
+    else if (event.type === 'wrong-tile') { playWrong(); buzz(40); }
+    else if (event.type === 'wrong-letter') { if (event.isReal) playAlmost(); else playWrong(); buzz(40); }
+    else if (event.type === 'round-solved') {
+      playSolve(state.streak);
+      if (state.streak > 0 && state.streak % 5 === 0) playStreakMilestone();
+      buzz([20, 40, 20]);
+    }
+    else if (event.type === 'round-failed') { playFail(); buzz(80); }
     else if (event.type === 'ignored') return;
     if (state.phase === 'feedback') feedbackLeft = FEEDBACK_SECONDS;
     renderRoundScreen(root, state);

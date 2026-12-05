@@ -40,7 +40,9 @@ export function tierForRound(roundNumber) {
     return { tier: 2, label: 'Tricky', minLength: 5, maxLength: 6, seconds: 16, doubleChance: 0, realLiarChance: 0.5 };
   }
   if (roundNumber <= 12) {
-    return { tier: 3, label: 'Sneaky', minLength: 5, maxLength: 7, seconds: 14, doubleChance: 0, realLiarChance: 1 };
+    // Sneaky is mostly real-word lies, but not every single case: an occasional
+    // nonsense lie gives the spelling eye a breather and keeps the clue honest.
+    return { tier: 3, label: 'Sneaky', minLength: 5, maxLength: 7, seconds: 15, doubleChance: 0, realLiarChance: 0.85 };
   }
   return { tier: 4, label: 'Mastermind', minLength: 6, maxLength: 8, seconds: 12, doubleChance: 0.3, realLiarChance: 0.7 };
 }
@@ -199,7 +201,16 @@ export function makeRound(rng, roundNumber, usedWords = new Set()) {
         if (combo.isReal === wantRealLiar) matching.push(combo);
       }
     }
-    const chosen = pick(rng, matching.length > 0 ? matching : all);
+    // Favor same-class letters at both spots, so a double lie still reads
+    // like a plausible word instead of random noise.
+    const pool = matching.length > 0 ? matching : all;
+    const weighted = [];
+    for (const combo of pool) {
+      const weight = (letterClass(combo.firstLetter) === letterClass(word[first]) ? 3 : 1)
+        * (letterClass(combo.secondLetter) === letterClass(word[second]) ? 3 : 1);
+      for (let i = 0; i < weight; i += 1) weighted.push(combo);
+    }
+    const chosen = pick(rng, weighted);
     liarLetters = { [first]: chosen.firstLetter, [second]: chosen.secondLetter };
     shownWord = chosen.shown;
     liarIsRealWord = chosen.isReal;
@@ -214,7 +225,8 @@ export function makeRound(rng, roundNumber, usedWords = new Set()) {
     roundNumber,
     tier: tier.tier,
     tierLabel: tier.label,
-    seconds: tier.seconds,
+    // Two liars take two fixes, so a double case gets a few extra seconds.
+    seconds: tier.seconds + (liarPositions.length === 2 ? 4 : 0),
     answer,
     shownWord,
     liarPositions,

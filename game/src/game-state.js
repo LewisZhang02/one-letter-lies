@@ -137,9 +137,10 @@ function finishRound(state, solved, reason) {
 
 function solvedText(state, points) {
   const word = state.round.answer.word;
-  if (points.perfect > 0) return `Perfect — ${word} caught with no mistakes!`;
-  if (state.round.isDouble) return `Both liars caught — ${word} is true again.`;
-  return `Caught it — ${word} is true again.`;
+  const milestone = state.streak > 0 && state.streak % 5 === 0 ? ` Streak ×${state.streak} — on fire!` : '';
+  if (points.perfect > 0) return `Perfect — ${word} caught with no mistakes!${milestone}`;
+  if (state.round.isDouble) return `Both liars caught — ${word} is true again.${milestone}`;
+  return `Caught it — ${word} is true again.${milestone}`;
 }
 
 function failedText(state, reason) {
@@ -195,14 +196,24 @@ export function chooseLetter(state, letter) {
   state.triedLetters.set(position, tried);
   loseHeart(state);
   const formed = wordWithLetter(currentShownWord(state), position, chosen);
-  state.feedback = {
-    kind: 'wrong',
-    text: isRealWord(formed)
-      ? `"${formed}" is a real word — but it doesn't match the clue.`
-      : `"${formed}" isn't a real word. Try another letter.`,
-  };
+  const formedIsReal = isRealWord(formed);
+  // In a double case the other liar is still in the word, so the formed word
+  // reads as noise. Judge the near miss by the letter itself instead, and
+  // never name a word that would give the other true letter away.
+  const otherLiarHiding = state.round.isDouble && state.fixedLiars.size < state.round.liarPositions.length - 1;
+  const letterMakesRealWord = isRealWord(wordWithLetter(state.round.answer.word, position, chosen));
+  const nearMiss = formedIsReal || (otherLiarHiding && letterMakesRealWord);
+  if (formedIsReal) {
+    state.feedback = { kind: 'close', text: `So close — "${formed}" is a real word, but it doesn't match the clue.` };
+  } else if (nearMiss) {
+    state.feedback = { kind: 'close', text: 'So close — that letter can make a real word, but not the one the clue means.' };
+  } else if (otherLiarHiding) {
+    state.feedback = { kind: 'wrong', text: `"${chosen}" isn't right for this spot — the other liar is still in the word.` };
+  } else {
+    state.feedback = { kind: 'wrong', text: `"${formed}" isn't a real word. Try another letter.` };
+  }
   if (state.mode === 'survival' && state.hearts <= 0) return finishRound(state, false, 'hearts');
-  return { type: 'wrong-letter', position, letter: chosen, formed };
+  return { type: 'wrong-letter', position, letter: chosen, formed, isReal: nearMiss };
 }
 
 /** Advance the round clock; running out of time fails the round. */

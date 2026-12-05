@@ -21,7 +21,7 @@ function failCurrentRound(state) {
 }
 
 /** A Survival run five cases in: round 6 on screen, streak alive, clock mid-round. */
-function stagePlay(seed) {
+function stageRound6(seed) {
   const state = createRun('survival', seed);
   for (let round = 0; round < 5; round += 1) {
     solveCurrentRound(state, 6);
@@ -32,9 +32,27 @@ function stagePlay(seed) {
   return state;
 }
 
-/** The same run one step later: the liar is caught, and one decoy has been tried and refused. */
+/**
+ * A Mastermind double-liar case mid-hunt: one liar already caught and marked,
+ * one still hiding, progress pips showing 1 of 2. Falls back to round 6 if
+ * no double case appears in 40 rounds.
+ */
+function stagePlay(seed) {
+  const state = createRun('survival', seed);
+  for (let round = 0; round < 40 && !state.round.isDouble; round += 1) {
+    solveCurrentRound(state, 4);
+    advance(state);
+  }
+  if (!state.round.isDouble) return stageRound6(seed);
+  tick(state, 3);
+  tapTile(state, state.round.liarPositions[0]);
+  state.focusIndex = Math.floor(state.round.answer.word.length / 2);
+  return state;
+}
+
+/** Round 6 one step later: the liar is caught, and one decoy has been tried and refused. */
 function stageFix(seed) {
-  const state = stagePlay(seed);
+  const state = stageRound6(seed);
   for (const position of state.round.liarPositions) tapTile(state, position);
   const position = fixingPosition(state);
   const choices = state.round.choicesByPosition[position];
