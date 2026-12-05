@@ -25,9 +25,12 @@ result). A run takes two to three minutes.
 Controls: mouse or touch; keys 1–8 tap a tile, arrow keys move the tile focus,
 Enter/Space activates it, A–Z choose a letter, P or Esc pauses. Sounds are
 synthesized in the browser (a near-miss bends down, a streak milestone
-sparkles) and phones buzz softly on catches and misses. The game is
+sparkles, and the solve chime climbs in pitch as your streak heats up) and
+phones buzz softly on catches and misses. Solved cases earn a stamped
+"CASE CLOSED" on the feedback card, and the Daily Dozen ends with a
+ready-to-share result card. The game is
 plain static files with no build step and no network: it runs offline from
-`game/index.html`, with a built-in bank of 372 clue words and 1,413 real
+`game/index.html`, with a built-in bank of 409 clue words and 1,448 real
 words for planting lies and decoys, and it fits small phone screens without
 sideways scrolling.
 
