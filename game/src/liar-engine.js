@@ -8,6 +8,8 @@ import { ANSWER_WORDS, answersInLengthRange, isRealWord } from './words.js';
 
 export const VOWELS = 'AEIOU';
 export const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+/** Letters from most to least common in English: plain decoys prefer common letters, so every choice looks plausible. */
+export const LETTER_FREQUENCY = 'ETAOINSHRDLUCMFWYPVBGKQJXZ';
 
 /** Small deterministic random source (mulberry32): same seed, same rounds. */
 export function createRandom(seed) {
@@ -100,11 +102,17 @@ export function buildLetterChoices(rng, answerWord, position, liarLetter) {
     if (isRealWord(formed)) realDecoys.push(letter);
     else plainDecoys.push(letter);
   }
-  const plainByClass = shuffled(rng, plainDecoys).sort((a, b) => {
-    const aSame = letterClass(a) === letterClass(trueLetter) ? 0 : 1;
-    const bSame = letterClass(b) === letterClass(trueLetter) ? 0 : 1;
-    return aSame - bSame;
-  });
+  // Plain decoys rank by plausibility: same letter class first, then common
+  // letters before rare ones (a decoy Z or Q gives itself away), with a
+  // little seeded jitter so the same word does not always offer the same set.
+  const plainByClass = plainDecoys
+    .map((letter) => ({
+      letter,
+      score: (letterClass(letter) === letterClass(trueLetter) ? 0 : 100)
+        + LETTER_FREQUENCY.indexOf(letter) + rng() * 8,
+    }))
+    .sort((a, b) => a.score - b.score)
+    .map((entry) => entry.letter);
   const decoys = [...shuffled(rng, realDecoys), ...plainByClass].slice(0, 3);
   const decoyInfo = {};
   for (const letter of decoys) {
@@ -130,6 +138,30 @@ export function realNeighborOptions(word) {
 /** True when `word` has at least one real one-letter neighbor to lie with. */
 export function hasRealNeighbor(word) {
   return realNeighborOptions(word).length > 0;
+}
+
+const neighborCountCache = new Map();
+
+/** How many real one-letter neighbors `word` has: its sneakiness, cached per word. */
+export function neighborCount(word) {
+  if (!neighborCountCache.has(word)) neighborCountCache.set(word, realNeighborOptions(word).length);
+  return neighborCountCache.get(word);
+}
+
+/**
+ * Pick an answer from `pool`. In Sneaky and Mastermind rounds the pick leans
+ * toward neighbor-rich words (weight grows with sneakiness, capped), because
+ * those words plant real-word lies and offer real-word decoys — the cases
+ * where only the clue can settle it. Early tiers pick evenly and stay gentle.
+ */
+function pickAnswer(rng, pool, tierNumber) {
+  if (tierNumber < 3 || pool.length === 0) return pick(rng, pool);
+  const weighted = [];
+  for (const answer of pool) {
+    const weight = 1 + Math.min(neighborCount(answer.word), 5);
+    for (let i = 0; i < weight; i += 1) weighted.push(answer);
+  }
+  return pick(rng, weighted);
 }
 
 /** Pick from candidate lies, favoring same-class letters so the lie looks plausible. */
@@ -171,7 +203,7 @@ export function makeRound(rng, roundNumber, usedWords = new Set()) {
     const withNeighbor = pool.filter((a) => hasRealNeighbor(a.word));
     if (withNeighbor.length > 0) pool = withNeighbor;
   }
-  const answer = pick(rng, pool);
+  const answer = pickAnswer(rng, pool, tier.tier);
   const word = answer.word;
 
   let liarPositions = [];

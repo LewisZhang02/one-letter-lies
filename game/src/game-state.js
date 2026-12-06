@@ -11,12 +11,15 @@ export const SURVIVAL_HEARTS = 3;
 export const DAILY_ROUNDS = 12;
 export const POINTS = { base: 100, perSecondLeft: 5, perStreak: 10, perfectBonus: 50 };
 
-/** Start a fresh run. Mode is 'survival' (three hearts) or 'daily' (twelve rounds). */
-export function createRun(mode, seed) {
+/** Start a fresh run. Mode is 'survival' (three hearts) or 'daily' (twelve rounds).
+ * `knownWords` holds the words already filed in the player's casebook, so a
+ * first-time catch can be celebrated as a new filing. */
+export function createRun(mode, seed, knownWords = new Set()) {
   const state = {
     mode,
     seed,
     rng: createRandom(seed),
+    knownWords: new Set(knownWords),
     usedWords: new Set(),
     phase: 'round',
     roundNumber: 0,
@@ -113,6 +116,7 @@ function finishRound(state, solved, reason) {
       perfect: state.roundMistakes === 0 ? POINTS.perfectBonus : 0,
     };
     points.total = points.base + points.time + points.streak + points.perfect;
+    points.newWord = !state.knownWords.has(round.answer.word);
     state.score += points.total;
     state.streak += 1;
     state.bestStreak = Math.max(state.bestStreak, state.streak);

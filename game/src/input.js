@@ -2,10 +2,12 @@
 // Clicks and taps arrive through one delegated listener on data-action attributes.
 // Keys: 1–8 tap a tile, arrows move the tile focus, Enter/Space activates it,
 // A–Z choose a letter in step 2, and P or Escape pauses (P still picks the letter
-// P during step 2, where every letter key belongs to the game).
+// P during step 2, where every letter key belongs to the game). On the title
+// screen the same keys play the ten-second teaser case (1–5 tap its tiles,
+// A–Z choose its letter), and Enter starts a Survival Run.
 
 /**
- * Attach input to `root`. `getContext()` reports { screen, step, wordLength, focusIndex, paused }
+ * Attach input to `root`. `getContext()` reports { screen, step, teaserStep, wordLength, focusIndex, paused }
  * so keys can mean the right thing; `dispatch(action)` receives { type, ... } actions.
  */
 export function attachInput(root, getContext, dispatch) {
@@ -15,6 +17,8 @@ export function attachInput(root, getContext, dispatch) {
     const action = target.dataset.action;
     if (action === 'tile') dispatch({ type: 'tile', position: Number(target.dataset.pos) });
     else if (action === 'letter') dispatch({ type: 'letter', letter: target.dataset.letter });
+    else if (action === 'teaser-tile') dispatch({ type: 'teaser-tile', position: Number(target.dataset.pos) });
+    else if (action === 'teaser-letter') dispatch({ type: 'teaser-letter', letter: target.dataset.letter });
     else dispatch({ type: 'action', name: action });
   });
 
@@ -33,6 +37,14 @@ export function attachInput(root, getContext, dispatch) {
     if (context.paused) return;
 
     if (context.screen === 'start') {
+      if (/^Digit[1-5]$/.test(code) || /^Numpad[1-5]$/.test(code)) {
+        dispatch({ type: 'teaser-tile', position: Number(code.slice(-1)) - 1 });
+        return;
+      }
+      if (context.teaserStep === 'fix' && /^Key[A-Z]$/.test(code)) {
+        dispatch({ type: 'teaser-letter', letter: code.slice(3) });
+        return;
+      }
       if (code === 'Enter' || code === 'Space') {
         event.preventDefault();
         dispatch({ type: 'action', name: 'start-survival' });

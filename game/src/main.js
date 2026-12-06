@@ -1,7 +1,9 @@
 // main.js — boot, screens and the clock for One Letter Lies.
-// Screens: start (title and how to play), round (a case in progress, with its
-// feedback card), end (grade, stats and the words caught). The animation loop
-// only moves the timer bar; full re-renders happen on game events.
+// Screens: start (title, the playable ten-second teaser case, and the
+// detective's casebook rank), round (a case in progress, with its feedback
+// card), end (grade, stats, casebook filings and the share grid). The
+// animation loop only moves the timer bar; full re-renders happen on game
+// events. The casebook (caught words, daily streak) persists in localStorage.
 //
 // ?seed=N fixes the cases. ?shot=start|play|fix|end (with &seed=N) stages that
 // scene instead of running the loop and sets window.__shotReady for a screenshot.
@@ -11,11 +13,15 @@ import { dailySeed } from './liar-engine.js';
 import { renderEndScreen, renderPauseOverlay, renderRoundScreen, renderStartScreen, shareText, updateTimerBar } from './render.js';
 import { attachInput } from './input.js';
 import { playAlmost, playFail, playFanfare, playLetterFixed, playLiarFound, playSolve, playStreakMilestone, playTick, playWrong, toggleMuted } from './audio.js';
+import { mergeCaughtWords, rankForCaught, updateDailyStreak } from './casebook.js';
+import { createTeaser, teaserChooseLetter, teaserTapTile } from './teaser.js';
+import { ANSWER_WORDS } from './words.js';
 import { stageShot } from './shots.js';
 
 const FEEDBACK_SECONDS = 2.6;
 const BEST_SURVIVAL_KEY = 'one-letter-lies-best-survival';
 const BEST_STREAK_KEY = 'one-letter-lies-best-streak';
+const CASEBOOK_KEY = 'one-letter-lies-casebook-v1';
 
 const params = new URLSearchParams(window.location.search);
 const shot = params.get('shot');
@@ -53,7 +59,44 @@ function bestLine() {
   return `Best Survival score: ${best.toLocaleString('en-US')} · Best streak: ×${streak}`;
 }
 
-function view() {
+/** Load the casebook (caught words and daily streak); a fresh detective starts empty. */
+function loadCasebook() {
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(CASEBOOK_KEY) ?? 'null');
+    if (raw && Array.isArray(raw.caughtWords)) {
+      return {
+        caughtWords: raw.caughtWords.filter((word) => typeof word === 'string'),
+        dailyStreak: raw.dailyStreak | 0,
+        lastDailyDate: typeof raw.lastDailyDate === 'string' ? raw.lastDailyDate : '',
+      };
+    }
+  } catch {
+    // Storage can be off; the casebook then lasts this visit only.
+  }
+  return { caughtWords: [], dailyStreak: 0, lastDailyDate: '' };
+}
+
+function saveCasebook(casebook) {
+  try {
+    window.localStorage.setItem(CASEBOOK_KEY, JSON.stringify(casebook));
+  } catch {
+    // Storage can be off; the casebook then lasts this visit only.
+  }
+}
+
+/** The casebook as the screens read it: counts, rank inputs, and this run's filings. */
+function casebookView(casebook, extra = {}) {
+  return {
+    caughtCount: casebook.caughtWords.length,
+    totalWords: ANSWER_WORDS.length,
+    dailyStreak: casebook.dailyStreak,
+    newWords: [],
+    rankUp: false,
+    ...extra,
+  };
+}
+
+function baseView() {
   return { bestLine: bestLine(), todayText: todayText() };
 }
 
@@ -67,8 +110,9 @@ function runShot(name) {
     ? dailySeed(todayText())
     : (Number.isInteger(seedParam) ? seedParam : 35);
   const scene = stageShot(name, seed);
-  if (scene.screen === 'start') renderStartScreen(root, view());
-  else if (scene.screen === 'end') renderEndScreen(root, scene.state, view());
+  const shotView = { ...baseView(), ...(scene.bestLine ? { bestLine: scene.bestLine } : {}) };
+  if (scene.screen === 'start') renderStartScreen(root, { ...shotView, teaser: scene.teaser, casebook: scene.casebook });
+  else if (scene.screen === 'end') renderEndScreen(root, scene.state, { ...shotView, casebook: scene.casebook });
   else renderRoundScreen(root, scene.state);
   let painted = 0;
   function paint() {
@@ -86,20 +130,32 @@ function runGame() {
   let feedbackLeft = 0;
   let lastTickSecond = -1;
   let lastFrame = performance.now();
+  let teaser = createTeaser();
+  const casebook = loadCasebook();
+  let lastCasebookView = casebookView(casebook);
+
+  function view() {
+    return {
+      ...baseView(),
+      teaser,
+      casebook: screen === 'end' ? lastCasebookView : casebookView(casebook),
+    };
+  }
 
   function showStart() {
     screen = 'start';
     state = null;
     paused = false;
+    teaser = createTeaser();
     renderStartScreen(root, view());
-    announce('One Letter Lies. One letter is lying. Press Enter or choose a mode to play.');
+    announce('One Letter Lies. One letter is lying. Try the ten-second case, or choose a mode to play.');
   }
 
   function startRun(mode) {
     const seed = mode === 'daily'
       ? dailySeed(todayText())
       : (Number.isInteger(seedParam) ? seedParam : Math.floor(Math.random() * 4294967296));
-    state = createRun(mode, seed);
+    state = createRun(mode, seed, new Set(casebook.caughtWords));
     screen = 'round';
     paused = false;
     feedbackLeft = 0;
@@ -112,6 +168,13 @@ function runGame() {
     screen = 'end';
     if (state.mode === 'survival' && state.score > readNumber(BEST_SURVIVAL_KEY)) writeNumber(BEST_SURVIVAL_KEY, state.score);
     if (state.bestStreak > readNumber(BEST_STREAK_KEY)) writeNumber(BEST_STREAK_KEY, state.bestStreak);
+    const rankBefore = rankForCaught(casebook.caughtWords.length);
+    const merged = mergeCaughtWords(casebook.caughtWords, state.history);
+    casebook.caughtWords = merged.caughtWords;
+    if (state.mode === 'daily') Object.assign(casebook, updateDailyStreak(casebook, todayText()));
+    saveCasebook(casebook);
+    const rankAfter = rankForCaught(casebook.caughtWords.length);
+    lastCasebookView = casebookView(casebook, { newWords: merged.newWords, rankUp: rankAfter.at > rankBefore.at });
     renderEndScreen(root, state, view());
     playFanfare();
     announce(`Run over. Score ${state.score}.`);
@@ -161,7 +224,25 @@ function runGame() {
     }
   }
 
+  function onTeaserEvent(event) {
+    if (event.type === 'liar-found') { playLiarFound(); buzz(15); }
+    else if (event.type === 'wrong-tile') { playWrong(); buzz(40); }
+    else if (event.type === 'wrong-letter') { if (event.isReal) playAlmost(); else playWrong(); buzz(40); }
+    else if (event.type === 'round-solved') { playSolve(1); buzz([20, 40, 20]); }
+    else if (event.type === 'ignored') return;
+    renderStartScreen(root, view());
+    if (teaser.feedback) announce(teaser.feedback.text);
+  }
+
   function dispatch(action) {
+    if (action.type === 'teaser-tile') {
+      if (screen === 'start') onTeaserEvent(teaserTapTile(teaser, action.position));
+      return;
+    }
+    if (action.type === 'teaser-letter') {
+      if (screen === 'start') onTeaserEvent(teaserChooseLetter(teaser, action.letter));
+      return;
+    }
     if (action.type === 'tile') {
       if (screen === 'round' && !paused) onRoundEvent(tapTile(state, action.position));
       return;
@@ -203,6 +284,7 @@ function runGame() {
   attachInput(root, () => ({
     screen,
     step: state ? (state.phase === 'feedback' ? 'feedback' : state.step) : 'none',
+    teaserStep: teaser.step,
     wordLength: state ? state.round.answer.word.length : 0,
     focusIndex: state ? state.focusIndex : 0,
     paused,

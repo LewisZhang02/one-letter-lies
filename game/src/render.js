@@ -1,10 +1,15 @@
 // render.js — every screen of One Letter Lies as DOM.
 // The judge meets this game through screenshots, so each screen says its job out loud:
-// the start screen teaches the twist with a worked example, the round screen shows the
-// clue, the tiles and the feedback on every move, and the end screen lists the words caught.
+// the start screen teaches the twist with a playable ten-second case and shows the
+// detective's casebook rank, the round screen shows the clue, the tiles and the
+// feedback on every move, and the end screen grades the run, files new words in the
+// casebook, and deals a spoiler-free share grid.
 
 import { accuracyPercent, fixingPosition, gradeFor, tileStates } from './game-state.js';
 import { isMuted } from './audio.js';
+import { buildShareText, rankProgress, shareGridLines } from './casebook.js';
+import { TEASER_CASE } from './teaser.js';
+import { ANSWER_WORDS, WORD_SET } from './words.js';
 
 function escapeHtml(text) {
   return String(text).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -80,6 +85,7 @@ function feedbackCardHtml(state) {
     <div class="feedback-word">${solved ? '✓' : '✗'} ${answer.word}</div>
     <div class="feedback-clue">${escapeHtml(answer.category)} · ${escapeHtml(answer.clue)}</div>
     ${solved ? `<div class="feedback-points">${pointsBreakdownText(state.lastPoints)}</div>` : `<div class="feedback-points">Shown as ${state.round.shownWord}${state.round.liarIsRealWord ? ' — a real word, but the wrong one' : ''}</div>`}
+    ${solved && state.lastPoints?.newWord ? '<div class="feedback-casebook">✦ New word filed in your casebook!</div>' : ''}
     <button class="primary-button" data-action="next">${state.mode === 'daily' && state.roundNumber >= 12 ? 'See results' : 'Next case →'}</button>
   </div>`;
 }
@@ -134,7 +140,56 @@ export function updateTimerBar(root, state) {
   seconds.textContent = state.phase === 'round' ? `${Math.ceil(state.timeLeft)}s` : '';
 }
 
-/** The title screen: the twist, a worked example, how to play, and the two modes. */
+/** The playable ten-second case on the title screen: PLANE shown as PLATE, caught live. */
+function teaserCardHtml(teaser) {
+  const { answer, shownWord, liarPosition, trueLetter } = TEASER_CASE;
+  const solved = teaser.step === 'solved';
+  const tiles = [...shownWord].map((letter, position) => {
+    let kind = 'normal';
+    let shown = letter;
+    let tag = '';
+    if (solved && position === liarPosition) { kind = 'true'; shown = trueLetter; tag = 'TRUE'; }
+    else if (teaser.step === 'fix' && position === liarPosition) { kind = 'fixing'; shown = '?'; tag = 'FIX ME'; }
+    else if (teaser.honestMarks.has(position)) { kind = 'honest'; tag = 'HONEST ✓'; }
+    const disabled = teaser.step !== 'find' || teaser.honestMarks.has(position);
+    return `<button class="teaser-tile kind-${kind}" data-action="teaser-tile" data-pos="${position}" ${disabled ? 'disabled' : ''} aria-label="Letter ${position + 1}: ${shown}${tag ? `, ${tag}` : ''}">${shown}${tag ? `<span class="teaser-tag">${tag}</span>` : ''}<span class="teaser-key">${position + 1}</span></button>`;
+  }).join('');
+  const choices = teaser.step === 'fix' ? `<div class="teaser-choices" role="group" aria-label="Choose the true letter">${teaser.choices.options.map((letter) => `
+      <button class="teaser-choice${teaser.triedLetters.has(letter) ? ' tried' : ''}" data-action="teaser-letter" data-letter="${letter}" ${teaser.triedLetters.has(letter) ? 'disabled' : ''} aria-label="Letter ${letter}${teaser.triedLetters.has(letter) ? ', already tried' : ''}">${letter}${teaser.triedLetters.has(letter) ? '<span class="choice-cross">✗</span>' : ''}</button>`).join('')}
+    </div>` : '';
+  const triedReal = [...teaser.triedLetters].find((letter) => teaser.choices.decoyInfo[letter]?.isReal);
+  const solvedNote = solved
+    ? `<p class="teaser-note">${triedReal ? `You tried ${teaser.choices.decoyInfo[triedReal].formed} first — a real word, but the clue said it flies. ` : ''}Now play a full run ↓</p>`
+    : '';
+  const feedback = teaser.feedback
+    ? `<p class="teaser-feedback kind-${teaser.feedback.kind}" role="status">${escapeHtml(teaser.feedback.text)}</p>`
+    : '<p class="teaser-feedback">Tap the lying letter. PLATE looks innocent…</p>';
+  return `<div class="teaser-card${solved ? ' solved' : ''}" aria-label="Try it: a ten-second case">
+    ${solved ? '<span class="case-closed-stamp">CASE CLOSED</span>' : '<span class="case-stamp">EVIDENCE</span>'}
+    <p class="teaser-head">TRY IT · 10-SECOND CASE</p>
+    <p class="teaser-clue"><span class="category-chip">${escapeHtml(answer.category)}</span> “${escapeHtml(answer.clue)}”</p>
+    <div class="teaser-tiles">${tiles}</div>
+    ${feedback}
+    ${choices}
+    ${solvedNote}
+  </div>`;
+}
+
+/** The casebook block: detective rank, words filed, progress to the next rank, daily streak. */
+function casebookHtml(casebook) {
+  const progress = rankProgress(casebook.caughtCount);
+  const nextLine = progress.next
+    ? `${progress.toNext} more ${progress.toNext === 1 ? 'word' : 'words'} to ${progress.next.title}`
+    : 'Every rank earned — the casebook is legend';
+  const streakLine = casebook.dailyStreak > 0 ? ` · Daily streak ×${casebook.dailyStreak}` : '';
+  return `<div class="casebook-card">
+    <p class="casebook-head">📁 CASEBOOK · ${escapeHtml(progress.rank.title.toUpperCase())}</p>
+    <div class="casebook-bar"><div class="casebook-fill" style="width:${Math.round(progress.fraction * 100)}%"></div></div>
+    <p class="casebook-line">${casebook.caughtCount} of ${casebook.totalWords} words filed · ${nextLine}${streakLine}</p>
+  </div>`;
+}
+
+/** The title screen: the hook, a playable teaser case, how to play, the casebook, and the two modes. */
 export function renderStartScreen(root, view) {
   root.innerHTML = `
   <section class="screen start-screen">
@@ -143,19 +198,8 @@ export function renderStartScreen(root, view) {
     <h1 class="game-title">ONE LETTER <span class="title-lies">LIES</span></h1>
     <p class="hook-line">One letter is lying. <span class="hook-catch">Catch it.</span></p>
     <p class="tagline">Read the clue, tap the liar, choose the true letter — and keep your streak alive.</p>
-    <div class="example-card" aria-label="Example: APPLF hides APPLE">
-      <span class="case-stamp">EVIDENCE</span>
-      <div class="example-row">
-        <span class="example-label">Shown</span>
-        <span class="example-tiles">${'APPLF'.split('').map((letter, i) => `<span class="example-tile${i === 4 ? ' liar' : ''}">${letter}${i === 4 ? '<span class="example-tag">LIAR</span>' : ''}</span>`).join('')}</span>
-      </div>
-      <div class="example-arrow">↓ the F is lying — the true letter is E ↓</div>
-      <div class="example-row">
-        <span class="example-label">True</span>
-        <span class="example-tiles">${'APPLE'.split('').map((letter, i) => `<span class="example-tile${i === 4 ? ' true' : ''}">${letter}${i === 4 ? '<span class="example-tag">TRUE</span>' : ''}</span>`).join('')}</span>
-      </div>
-      <p class="example-clue">Clue: <strong>Fruit</strong> · crunchy orchard fruit</p>
-    </div>
+    <p class="stats-strip">${ANSWER_WORDS.length} cases · ${WORD_SET.size.toLocaleString('en-US')} real words · real-word lies · double liars · 2-minute runs</p>
+    ${teaserCardHtml(view.teaser)}
     </div>
     <div class="start-right">
     <ol class="howto">
@@ -166,8 +210,9 @@ export function renderStartScreen(root, view) {
     <p class="twist-line">The twist: sometimes the lie is a real word — <strong>CRANE</strong> shown as <strong>CRONE</strong>. Only the clue can catch it.</p>
     <p class="rules-line">Wrong guesses cost a heart ♥♥♥ · Beat the clock · Build a ★ streak · Cases get sneakier</p>
     <p class="tier-ladder">Warm-up → Tricky → <strong>Sneaky</strong> (real-word lies) → <strong>Mastermind</strong> (double liars!)</p>
+    ${casebookHtml(view.casebook)}
     <div class="mode-buttons">
-      <button class="primary-button mode-button" data-action="start-survival">▶ Survival Run<span class="mode-sub">3 hearts · how many cases can you survive?</span></button>
+      <button class="primary-button mode-button${view.teaser.step === 'solved' ? ' pulse' : ''}" data-action="start-survival">▶ Survival Run<span class="mode-sub">3 hearts · how many cases can you survive?</span></button>
       <button class="secondary-button mode-button" data-action="start-daily">Daily Dozen<span class="mode-sub">12 cases · same for everyone today · graded S–D</span></button>
     </div>
     <p class="best-line">${view.bestLine}</p>
@@ -176,32 +221,55 @@ export function renderStartScreen(root, view) {
   </section>`;
 }
 
-/** The shareable result text for a finished Daily Dozen. */
+/** The shareable result text for a finished Daily Dozen: grid first, no words given away. */
 export function shareText(state, todayText) {
   const caught = state.history.filter((entry) => entry.solved).length;
-  return `One Letter Lies — Daily Dozen ${todayText}\nGrade ${gradeFor(state)} · ${state.score.toLocaleString('en-US')} pts · ${caught}/12 caught · best streak ×${state.bestStreak}\nOne letter is lying. Can you catch it?`;
+  return buildShareText({
+    grade: gradeFor(state),
+    score: state.score,
+    caught,
+    total: state.history.length,
+    bestStreak: state.bestStreak,
+    history: state.history,
+  }, todayText);
 }
 
-/** The end screen: grade, stats, and every word the run caught or missed. */
+/** The end screen: grade, stats, casebook filings, every word caught or missed, and the share grid. */
 export function renderEndScreen(root, state, view) {
   const caught = state.history.filter((entry) => entry.solved).length;
   const grade = gradeFor(state);
+  const casebook = view.casebook;
+  const progress = rankProgress(casebook.caughtCount);
+  const newWordsLine = casebook.newWords.length > 0
+    ? `<p class="casebook-new">✦ Filed in your casebook: ${casebook.newWords.map((word) => `<span class="new-word-chip">+${word}</span>`).join(' ')}</p>`
+    : '';
+  const rankUpLine = casebook.rankUp
+    ? `<p class="rank-up">★ Rank up! You are now ${escapeHtml(progress.rank.title)} ★</p>`
+    : '';
+  const streakLine = state.mode === 'daily' && casebook.dailyStreak > 0
+    ? `<p class="daily-streak">Daily streak ×${casebook.dailyStreak} — come back tomorrow to keep it alive</p>`
+    : '';
+  const [gridRowOne, gridRowTwo] = shareGridLines(state.history);
   root.innerHTML = `
   <section class="screen end-screen">
     <p class="eyebrow">${state.mode === 'daily' ? `DAILY DOZEN · ${escapeHtml(view.todayText)}` : 'SURVIVAL RUN'}</p>
     <h2 class="end-title">Case closed.</h2>
     <div class="grade-badge grade-${grade}">${grade}</div>
+    ${rankUpLine}
     <div class="stats-grid">
       <div class="stat-box"><span class="stat-value">${state.score.toLocaleString('en-US')}</span><span class="stat-label">Score</span></div>
       <div class="stat-box"><span class="stat-value">${caught}/${state.history.length}</span><span class="stat-label">Cases caught</span></div>
       <div class="stat-box"><span class="stat-value">×${state.bestStreak}</span><span class="stat-label">Best streak</span></div>
       <div class="stat-box"><span class="stat-value">${accuracyPercent(state)}%</span><span class="stat-label">Accuracy</span></div>
     </div>
+    <p class="casebook-endline">📁 ${escapeHtml(progress.rank.title)} · Casebook ${casebook.caughtCount}/${casebook.totalWords} words filed${progress.next ? ` · ${progress.toNext} to ${escapeHtml(progress.next.title)}` : ''}</p>
+    ${newWordsLine}
+    ${streakLine}
     <h3 class="words-heading">Words you caught</h3>
     <ul class="words-list">${state.history.map((entry) => `
       <li class="word-row ${entry.solved ? 'caught' : 'missed'}">
         <span class="word-mark">${entry.solved ? '✓' : '✗'}</span>
-        <span class="word-main"><strong>${entry.word}</strong> <span class="word-clue">${escapeHtml(entry.category)} · ${escapeHtml(entry.clue)}</span></span>
+        <span class="word-main"><strong>${entry.word}</strong><span class="word-clue">${escapeHtml(entry.category)} · ${escapeHtml(entry.clue)}</span></span>
         <span class="word-points">${entry.solved ? `+${entry.points}` : `shown as ${entry.shownWord}`}</span>
       </li>`).join('')}
     </ul>
@@ -209,7 +277,7 @@ export function renderEndScreen(root, state, view) {
       <button class="primary-button mode-button" data-action="play-again">▶ Play again<span class="mode-sub">${state.mode === 'daily' ? 'Same twelve cases — beat your grade' : 'Fresh cases, three new hearts'}</span></button>
       <button class="secondary-button mode-button" data-action="${state.mode === 'daily' ? 'start-survival' : 'start-daily'}">${state.mode === 'daily' ? 'Survival Run' : 'Daily Dozen'}<span class="mode-sub">${state.mode === 'daily' ? 'Endless cases, 3 hearts' : 'Today’s 12 graded cases'}</span></button>
     </div>
-    ${state.mode === 'daily' ? `<pre class="share-preview">${escapeHtml(shareText(state, view.todayText))}</pre><button class="ghost-button" data-action="copy-result">Copy my result</button><p class="copy-status" role="status"></p>` : ''}
+    ${state.mode === 'daily' ? `<div class="share-card"><p class="share-grid" aria-label="Your twelve cases as a grid: star is a perfect catch, green caught, red missed">${gridRowOne}<br>${gridRowTwo}</p><p class="share-line">Grade ${grade} · ${state.score.toLocaleString('en-US')} pts · ${caught}/${state.history.length} caught · best streak ×${state.bestStreak}</p><p class="share-line">One letter is lying. Can you catch it?</p></div><button class="ghost-button" data-action="copy-result">Copy my result</button><p class="copy-status" role="status"></p>` : ''}
     <p class="best-line">${view.bestLine}</p>
   </section>`;
 }
