@@ -16,23 +16,28 @@ the clue call was. Wrong guesses cost a heart, the clock is always ticking
 (and pulses red in its last seconds), and cases get sneakier: longer words,
 mostly real-word lies, and finally double-liar cases with two letters to catch
 — progress pips and a "1 of 2 caught" banner keep the hunt readable, and
-double cases get a few extra seconds for the second fix.
+double cases get a few extra seconds for the second fix. The title screen
+deals a playable ten-second case (PLANE shown as PLATE) so the twist teaches
+itself before the first run.
 
 Two modes: **Survival Run** (three hearts, endless cases) and the **Daily
-Dozen** (twelve cases, the same for everyone today, graded S–D with a copyable
-result). A run takes two to three minutes.
+Dozen** (twelve cases, the same for everyone today, graded S–D). Every word
+you catch is filed in your detective **casebook** for good: file words to
+climb from Rookie Detective to Legend of the Casebook, keep a daily streak
+alive, and share your Daily Dozen as a spoiler-free grid (⭐ perfect catch,
+🟩 caught, 🟥 missed). A run takes two to three minutes.
 
 Controls: mouse or touch; keys 1–8 tap a tile, arrow keys move the tile focus,
 Enter/Space activates it, A–Z choose a letter, P or Esc pauses. Sounds are
 synthesized in the browser (a near-miss bends down, a streak milestone
 sparkles, and the solve chime climbs in pitch as your streak heats up) and
 phones buzz softly on catches and misses. Solved cases earn a stamped
-"CASE CLOSED" on the feedback card, and the Daily Dozen ends with a
-ready-to-share result card. The game is
+"CASE CLOSED" on the feedback card. The game is
 plain static files with no build step and no network: it runs offline from
-`game/index.html`, with a built-in bank of 409 clue words and 1,448 real
-words for planting lies and decoys, and it fits small phone screens without
-sideways scrolling.
+`game/index.html`, with a built-in bank of 988 clue words and 1,913 real
+words for planting lies and decoys — neighbor-rich families at every length,
+so real-word lies and real-word decoys stay plentiful deep into a run — and
+it fits small phone screens without sideways scrolling.
 
 ## Run it
 
